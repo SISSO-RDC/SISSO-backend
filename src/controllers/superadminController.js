@@ -4,6 +4,7 @@
 // 'superadmin' (el dueno de la plataforma SISSO).
 // ============================================================
 const bcrypt = require('bcryptjs');
+const { invalidarCacheSesion } = require('../middleware/auth');
 const crypto = require('crypto');
 const { randomUUID: uuidv4 } = require('crypto'); // N.18: uuid (dependencia con advisory) reemplazado por el equivalente nativo
 const { query, withTransaction } = require('../db/pool');
@@ -129,8 +130,8 @@ async function crearEmpresa(req, res) {
       const passwordHash = await bcrypt.hash(passwordTemporal, SALT_ROUNDS);
 
       const userRes = await client.query(
-        `INSERT INTO usuarios (organizacion_id, email, password_hash, nombre_completo, rol)
-         VALUES ($1, $2, $3, $4, 'admin')
+        `INSERT INTO usuarios (organizacion_id, email, password_hash, nombre_completo, rol, requiere_cambio_password)
+         VALUES ($1, $2, $3, $4, 'admin', true)
          RETURNING id, email, nombre_completo, rol`,
         [organizacion.id, email.toLowerCase().trim(), passwordHash, nombreAdmin]
       );
@@ -226,6 +227,7 @@ async function cambiarEstadoUsuario(req, res) {
       return res.status(404).json({ error: 'Usuario no encontrado.' });
     }
 
+    invalidarCacheSesion(req.params.id);
     return res.json({ usuario: resultado.rows[0] });
   } catch (err) {
     console.error('Error en cambiarEstadoUsuario:', err);
@@ -256,7 +258,7 @@ async function resetearPassword(req, res) {
     // N.10, G10-08) invalida tambien cualquier access token vigente.
     const resultado = await withTransaction(async (client) => {
       const updateRes = await client.query(
-        `UPDATE usuarios SET password_hash = $1, intentos_fallidos = 0, bloqueado_hasta = NULL, auth_epoch = auth_epoch + 1
+        `UPDATE usuarios SET password_hash = $1, requiere_cambio_password = true, intentos_fallidos = 0, bloqueado_hasta = NULL, auth_epoch = auth_epoch + 1
          WHERE id = $2 AND rol != 'superadmin'
          RETURNING id, email, nombre_completo, organizacion_id`,
         [passwordHash, req.params.id]
@@ -285,6 +287,7 @@ async function resetearPassword(req, res) {
       return updateRes;
     });
 
+    invalidarCacheSesion(req.params.id);
     return res.json({ usuario: resultado.rows[0], passwordTemporal });
   } catch (err) {
     if (err.codigo === 'NO_ENCONTRADO') {

@@ -114,27 +114,40 @@ async function organizacionEstaBloqueada(organizacionId) {
 const USUARIO_EPOCH_CACHE_TTL_MS = AUTH_CACHE_TTL_MS;
 const cacheEpochUsuario = new Map(); // usuarioId -> { authEpoch, expiraEn }
 
-async function obtenerAuthEpochActual(usuarioId) {
+// Debe llamarse despues del COMMIT de cualquier cambio de auth_epoch: sin esto
+// la sesion nueva recibe 401 (y la vieja sigue viva) hasta que venza el cache.
+function invalidarCacheSesion(usuarioId) {
+  cacheEpochUsuario.delete(usuarioId);
+}
+
+const RUTAS_CON_CAMBIO_PENDIENTE = ['/api/auth/cambiar-password', '/api/auth/perfil'];
+
+async function obtenerEstadoSesion(usuarioId) {
   const ahora = Date.now();
   const cacheada = cacheEpochUsuario.get(usuarioId);
   if (cacheada && cacheada.expiraEn > ahora) {
-    return cacheada.authEpoch;
+    return cacheada;
   }
 
   // Mismo motivo que en organizacionEstaBloqueada(): sin contexto
   // async todavia fijado, hay que usar queryComoSuperadmin() para
   // no caer en RLS con el contexto sin fijar.
   const userRes = await queryComoSuperadmin(
-    `SELECT auth_epoch FROM usuarios WHERE id = $1`,
+    `SELECT auth_epoch, requiere_cambio_password FROM usuarios WHERE id = $1`,
     [usuarioId]
   );
   // Si el usuario ya no existe, se devuelve un valor que nunca
   // coincidira con ningun token emitido (-1), forzando el rechazo.
   const authEpoch = userRes.rows.length > 0 ? userRes.rows[0].auth_epoch : -1;
 
-  cacheEpochUsuario.set(usuarioId, { authEpoch, expiraEn: ahora + USUARIO_EPOCH_CACHE_TTL_MS });
+  const estado = {
+    authEpoch,
+    debeCambiarPassword: userRes.rows[0]?.requiere_cambio_password === true,
+    expiraEn: ahora + USUARIO_EPOCH_CACHE_TTL_MS,
+  };
+  cacheEpochUsuario.set(usuarioId, estado);
 
-  return authEpoch;
+  return estado;
 }
 
 async function autenticar(req, res, next) {
@@ -176,14 +189,14 @@ async function autenticar(req, res, next) {
     // CORREGIDO en Auditoria N.10 (G10-08): ver comentario arriba.
     // Aplica a TODOS los roles, incluido superadmin (tambien puede
     // ser desactivado o requerir invalidacion de sesiones).
-    let authEpochActual;
+    let sesion;
     try {
-      authEpochActual = await obtenerAuthEpochActual(payload.sub);
+      sesion = await obtenerEstadoSesion(payload.sub);
     } catch (errConsulta) {
       console.error('Error al verificar auth_epoch en autenticar():', errConsulta);
       return res.status(500).json({ error: 'Error interno al verificar la sesion.' });
     }
-    if (typeof payload.authEpoch !== 'number' || payload.authEpoch !== authEpochActual) {
+    if (typeof payload.authEpoch !== 'number' || payload.authEpoch !== sesion.authEpoch) {
       return res.status(401).json({
         error: 'La sesion ya no es valida. Inicie sesion nuevamente.',
         codigo: 'SESION_INVALIDADA',
@@ -192,6 +205,14 @@ async function autenticar(req, res, next) {
 
     // Adjuntamos la info verificada del usuario a la peticion.
     // Los controladores usaran esto, NUNCA datos que vengan del body o query.
+    const ruta = (req.originalUrl || '').split('?')[0].replace(/\/$/, '');
+    if (sesion.debeCambiarPassword && !RUTAS_CON_CAMBIO_PENDIENTE.includes(ruta)) {
+      return res.status(403).json({
+        error: 'Debe cambiar su contrasena temporal antes de continuar.',
+        codigo: 'CAMBIO_PASSWORD_REQUERIDO',
+      });
+    }
+
     req.usuario = {
       id: payload.sub,
       organizacionId: payload.organizacionId,
@@ -379,4 +400,4 @@ function verificarOrigenCookie(req, res, next) {
   return res.status(403).json({ error: 'Origen no permitido para esta operacion.' });
 }
 
-module.exports = { autenticar, autorizar, autenticarOMfaPendiente, contextoInterno, verificarOrigenCookie };
+module.exports = { autenticar, autorizar, autenticarOMfaPendiente, contextoInterno, verificarOrigenCookie, invalidarCacheSesion };

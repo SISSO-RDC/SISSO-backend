@@ -11,6 +11,7 @@
 // - logout: revoca el refreshToken (cierra la sesion de verdad).
 // ============================================================
 const bcrypt = require('bcryptjs');
+const { invalidarCacheSesion } = require('../middleware/auth');
 const crypto = require('crypto');
 const { randomUUID: uuidv4 } = require('crypto'); // N.18: uuid (dependencia con advisory) reemplazado por el equivalente nativo
 const { authenticator } = require('otplib');
@@ -774,6 +775,7 @@ async function confirmarMfa(req, res) {
       organizacionId: usuarioRes.rows[0].organizacion_id, usuarioId: req.usuario.id, accion: 'mfa_habilitado', req,
     });
 
+    invalidarCacheSesion(req.usuario.id);
     return res.json({ mensaje: 'MFA habilitado correctamente. A partir de ahora se le pedira un codigo en cada inicio de sesion.' });
   } catch (err) {
     console.error('Error en confirmarMfa:', err);
@@ -836,6 +838,7 @@ async function deshabilitarMfa(req, res) {
       organizacionId: req.usuario.organizacionId, usuarioId: req.usuario.id, accion: 'mfa_deshabilitado', req,
     });
 
+    invalidarCacheSesion(req.usuario.id);
     return res.json({ mensaje: 'MFA deshabilitado.' });
   } catch (err) {
     console.error('Error en deshabilitarMfa:', err);
@@ -962,6 +965,7 @@ async function verificarCodigoMfa(req, res) {
       });
     }
 
+    invalidarCacheSesion(usuario.id);
     return res.json(await completarLogin(usuario, req, res));
   } catch (err) {
     console.error('Error en verificarCodigoMfa:', err);
@@ -1381,6 +1385,7 @@ async function resetearPassword(req, res) {
       return res.status(404).json({ error: 'Usuario no encontrado.' });
     }
 
+    invalidarCacheSesion(id);
     return res.json({ mensaje: 'Contrasena reseteada. El usuario debera cambiarla en su proximo inicio de sesion.', usuario: resultado.rows[0] });
   } catch (err) {
     console.error('Error en resetearPassword:', err);
@@ -1507,6 +1512,7 @@ async function cambiarPassword(req, res) {
       });
     });
 
+    invalidarCacheSesion(req.usuario.id);
     return res.json({ mensaje: 'Contrasena actualizada correctamente.' });
   } catch (err) {
     console.error('Error en cambiarPassword:', err);
@@ -1830,6 +1836,7 @@ async function recuperarSuperadmin(req, res) {
       return res.status(404).json({ error: 'No se pudo completar la recuperacion con los datos proporcionados.' });
     }
 
+    invalidarCacheSesion(resultado.rows[0].id);
     return res.json({
       mensaje: 'Acceso recuperado. Debera cambiar esta contrasena temporal en su proximo inicio de sesion. Todas las sesiones anteriores fueron cerradas.',
       usuario: resultado.rows[0],
