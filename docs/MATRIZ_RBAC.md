@@ -14,7 +14,7 @@
 > es decir, es estructuralmente imposible que esta matriz quede desactualizada
 > sin que el pipeline lo marque en rojo.
 >
-> Ultima generacion: 2026-10-05.
+> Ultima generacion: 2026-12-30.
 
 ## `/api/auth`
 
@@ -144,6 +144,8 @@
 | Metodo | Ruta | Rol(es) permitido(s) |
 |---|---|---|
 | GET | `/api/dashboard/resumen` | cualquier rol autenticado (sin restriccion de rol) |
+| GET | `/api/dashboard/indicadores` | cualquier rol autenticado (sin restriccion de rol) |
+| GET | `/api/dashboard/detalle/:clave` | cualquier rol autenticado (sin restriccion de rol) |
 
 ## `/api/audiometria`
 
@@ -745,4 +747,4 @@
 
 ---
 
-**Resumen:** 306 endpoints documentados. 8 sin autenticacion (revisar cada una individualmente mas arriba). 74 requieren sesion valida pero no restringen por rol especifico.
+**Resumen:** 308 endpoints documentados. 8 sin autenticacion (revisar cada una individualmente mas arriba). 76 requieren sesion valida pero no restringen por rol especifico.
